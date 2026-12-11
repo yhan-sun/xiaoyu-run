@@ -104,8 +104,8 @@
 
   const baseRun = () => ({
     phase: "上传中",
-    pointsDone: 618,
-    pointsTotal: 1000,
+    pointsDone: 427,
+    pointsTotal: 690,
     metersDone: 1236.4,
     metersTotal: 2000,
     elapsedSec: 428,
@@ -126,7 +126,7 @@
     finished: {
       ...baseRun(),
       phase: "已完成",
-      pointsDone: 1000,
+      pointsDone: 690,
       metersDone: 2001.2,
       elapsedSec: 690,
       etaSec: 0,
@@ -140,7 +140,7 @@
     failed: {
       ...baseRun(),
       phase: "失败：start2 网络",
-      pointsDone: 280,
+      pointsDone: 221,
       metersDone: 640.8,
       elapsedSec: 190,
       etaSec: 0,
@@ -250,7 +250,7 @@
       case "open_privacy_settings":
         return true;
       case "app_version":
-        return "3.2.10";
+        return "3.2.11";
       case "ui_probe":
         return true;
       case "plugin:event|listen": {
@@ -311,6 +311,14 @@
   };
 
   if (runMode) {
+    // Enter through the normal start action so the UI can associate its
+    // preview with the configuration used by the simulated run.
+    setTimeout(() => {
+      const start = [...document.querySelectorAll("button")].find((button) =>
+        button.textContent?.trim() === "开始打卡" && !button.disabled && button.getClientRects().length > 0
+      );
+      start?.click();
+    }, 1100);
     setTimeout(() => {
       window.__QA__.emitRun(runMode);
     }, 1600);

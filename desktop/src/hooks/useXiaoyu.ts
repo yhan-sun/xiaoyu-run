@@ -31,6 +31,19 @@ function nowMs() {
   return Date.now();
 }
 
+function previewKey(config: Config) {
+  const pace = parsePaceSeconds(config.pace);
+  return JSON.stringify([
+    config.placeCode, pace === null ? config.pace : formatPaceInput(pace),
+    config.dist, config.noise, config.burrs, config.seed,
+  ]);
+}
+
+interface PreviewSignature {
+  key: string;
+  areas: Area[];
+}
+
 export function useXiaoyu() {
   const [config, setConfig] = useState<Config>(DEFAULT_CONFIG);
   const [areas, setAreas] = useState<Area[]>([]);
@@ -42,7 +55,7 @@ export function useXiaoyu() {
   const [power, setPower] = useState<PowerStatus | null>(null);
   const [extract, setExtract] = useState<ExtractResult | null>(null);
   const [openidText, setOpenidText] = useState("");
-  const [version, setVersion] = useState("3.2.10");
+  const [version, setVersion] = useState("3.2.11");
 
   const [configLoaded, setConfigLoaded] = useState(false);
   const [configError, setConfigError] = useState<string | null>(null);
@@ -173,8 +186,13 @@ export function useXiaoyu() {
 
   // ----------------------------------------------------------------- preview
   const previewTimer = useRef(0);
+  const previewRevision = useRef(0);
+  const previewSignature = useRef<PreviewSignature | null>(null);
+  const runSignature = useRef<PreviewSignature | null>(null);
   const doPreview = useCallback(async () => {
+    const revision = ++previewRevision.current;
     if (!config.placeCode) {
+      previewSignature.current = null;
       setPreview(null);
       return;
     }
@@ -188,9 +206,15 @@ export function useXiaoyu() {
         burrs: config.burrs,
         seed: config.seed,
       });
-      if (res) setPreview(res);
+      if (revision === previewRevision.current) {
+        previewSignature.current = res ? { key: previewKey(config), areas } : null;
+        setPreview(res ? { ...res } : null);
+      }
     } catch {
-      /* invalid params → backend returns empty; keep the last preview */
+      if (revision === previewRevision.current) {
+        previewSignature.current = null;
+        setPreview(null);
+      }
     }
   }, [
     config.placeCode,
@@ -199,11 +223,18 @@ export function useXiaoyu() {
     config.noise,
     config.burrs,
     config.seed,
+    // The backend can initially return a demo area before synchronization.
+    // Refresh when the synchronized area data arrives, even if its code is unchanged.
+    areas,
   ]);
 
   useEffect(() => {
     window.clearTimeout(previewTimer.current);
     previewTimer.current = window.setTimeout(() => void doPreview(), 220);
+    return () => {
+      window.clearTimeout(previewTimer.current);
+      previewRevision.current += 1;
+    };
   }, [doPreview]);
 
   // A response for an older identity must never replace the current account.
@@ -316,6 +347,7 @@ export function useXiaoyu() {
     }
 
     startBusy.current = true;
+    runSignature.current = { key: previewKey(config), areas };
     setLogs([]);
     setRun(null);
     setStarting(true);
@@ -566,6 +598,9 @@ export function useXiaoyu() {
     areas,
     rule,
     preview,
+    previewMatchesRun: !!runSignature.current && !!previewSignature.current &&
+      runSignature.current.key === previewSignature.current.key &&
+      runSignature.current.areas === previewSignature.current.areas,
     run,
     logs,
     stats,

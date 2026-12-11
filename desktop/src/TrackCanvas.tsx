@@ -5,8 +5,8 @@ import { IconField } from "./components/ui/icons";
 interface Props {
   preview: PreviewResult | null;
   running: boolean;
-  /** 0..1; eased in canvas, never by re-rendering React on every frame. */
-  progress: number;
+  /** Preview position, or null when the preview cannot be matched to this run. */
+  progress: number | null;
   finished?: boolean;
   failed?: boolean;
   className?: string;
@@ -87,11 +87,12 @@ function TrackCanvas({
   const sizeRef = useRef({ w: 0, h: 0 });
   const geometryRef = useRef<Geometry | null>(null);
   const colorsRef = useRef<Colors | null>(null);
-  const displayRef = useRef(progress);
-  const targetRef = useRef(progress);
+  const displayRef = useRef(progress ?? 0);
+  const targetRef = useRef(progress ?? 0);
   const rafRef = useRef(0);
   const reducedRef = useRef(false);
   const lastTsRef = useRef(0);
+  const hasProgress = progress !== null;
 
   const draw = useCallback(() => {
     const canvas = canvasRef.current;
@@ -217,8 +218,8 @@ function TrackCanvas({
             if (i === 0) bg.moveTo(x, y); else bg.lineTo(x, y);
           }
         };
-        // One real lap provides a quiet neutral reference; all original points
-        // remain visible as a faint preview and are used unchanged for progress.
+        // One generated lap provides a quiet neutral reference; the sampled
+        // preview points remain unchanged for the progress layer.
         const [sx, sy] = points[0];
         let lapEnd = p.points.length;
         let departed = false;
@@ -241,6 +242,9 @@ function TrackCanvas({
       }
       baseKeyRef.current = { preview: p, w, h, colors: c };
     }
+
+    // Don't place a marker on a preview that cannot be matched to the run.
+    if (!hasProgress) return;
 
     // ---------------------------------------------------------- progress route
     const frac = Math.max(0, Math.min(1, displayRef.current));
@@ -277,7 +281,7 @@ function TrackCanvas({
     ctx.arc(px, py, 2.3, 0, Math.PI * 2);
     ctx.fillStyle = progressColor;
     ctx.fill();
-  }, [preview, finished, failed]);
+  }, [preview, finished, failed, hasProgress]);
 
   const startLoop = useCallback(() => {
     if (rafRef.current) return;
@@ -363,6 +367,14 @@ function TrackCanvas({
   }, [draw]);
 
   useEffect(() => {
+    if (progress === null) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = 0;
+      displayRef.current = 0;
+      targetRef.current = 0;
+      draw();
+      return;
+    }
     targetRef.current = progress;
     if (reducedRef.current) {
       displayRef.current = progress;
@@ -409,9 +421,9 @@ function TrackCanvas({
         aria-label={
           empty
             ? "轨迹预览：暂无数据"
-            : `轨迹预览，${preview.count} 个采样点，已完成 ${Math.round(
-                progress * 100
-              )}%`
+            : progress === null
+              ? "轨迹预览，暂无法对应本次记录"
+              : `轨迹预览，已显示 ${Math.round(progress * 100)}% 的预览路线`
         }
       />
       {empty && (
@@ -420,10 +432,10 @@ function TrackCanvas({
             <IconField size={24} />
           </span>
           <span className="track-empty-title">
-            {preview?.message || "同步场地后生成真实轨迹"}
+            {preview?.message || "轨迹预览暂不可用"}
           </span>
           <span className="track-empty-sub">
-            轨迹只在本机按围栏与配速计算
+            场地和参数就绪后可查看预览
           </span>
         </div>
       )}

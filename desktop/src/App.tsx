@@ -121,6 +121,7 @@ export default function App() {
             areas={app.areas}
             rule={app.rule}
             preview={app.preview}
+            previewMatchesRun={app.previewMatchesRun}
             run={app.run}
             logs={app.logs}
             progress={app.progress}

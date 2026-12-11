@@ -1284,6 +1284,7 @@ html[data-prefers-color-scheme="dark"] .progress {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 10px;
   margin-top: 9px;
   font-size: 11px;

@@ -15,11 +15,13 @@ import { StatusIndicator } from "../ui/StatusIndicator";
 import { Card } from "../ui/Card";
 import { IconAlert, IconCheck, IconInfo } from "../ui/icons";
 import { describeRunStatus } from "../../run-status.mjs";
+import { previewPointProgress } from "../../track-progress.mjs";
 
 interface RunDashboardProps {
   config: Config;
   run: RunState | null;
   preview: PreviewResult | null;
+  previewMatchesRun: boolean;
   progress: number;
   distText: string;
   running: boolean;
@@ -32,6 +34,7 @@ export function RunDashboard({
   config,
   run,
   preview,
+  previewMatchesRun,
   progress,
   distText,
   running,
@@ -55,6 +58,7 @@ export function RunDashboard({
   const failed = !!run?.failed;
   const avgPace = run && (finished || failed) ? resultPace(run) : 0;
   const notice = describeRunStatus(run, stopping);
+  const trackProgress = run && !previewMatchesRun ? null : previewPointProgress(preview, run);
 
   return (
     <Card className="run-dashboard" padded={false}>
@@ -115,7 +119,7 @@ export function RunDashboard({
           <TrackCanvas
             preview={preview}
             running={running}
-            progress={progress}
+            progress={trackProgress}
             finished={finished}
             failed={failed}
           />
@@ -124,7 +128,7 @@ export function RunDashboard({
         <div className="track-stage-foot">
           <span className="num">
             {preview?.ok
-              ? `${preview.count} 点 · 实测 ${fmtPace(preview.paceSecKm)}/km`
+              ? `轨迹预览 · 预计配速 ${fmtPace(preview.paceSecKm)}/km`
               : preview?.message || "等待轨迹数据"}
             {preview?.ok && preview.adjusted ? " · 已微调" : ""}
             {preview?.ok && preview.trackNote ? ` · ${preview.trackNote}` : ""}
@@ -136,6 +140,8 @@ export function RunDashboard({
               size="sm"
               plain
             />
+          ) : preview?.ok && run && run.pointsTotal > 0 && trackProgress === null ? (
+            <span className="track-foot-note">暂无法对应本次记录</span>
           ) : usingDemo && preview?.ok ? (
             <span className="track-foot-note">同步场地后按真实围栏重算</span>
           ) : null}

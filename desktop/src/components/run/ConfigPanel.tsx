@@ -174,13 +174,13 @@ export function ConfigPanel({
 
       <Disclosure
         title="高级参数"
-        description={`GPS 抖动 ${config.noise.toFixed(2)} · 拟真毛刺 ${config.burrs ? "开" : "关"}`}
+        description={`轨迹波动 ${config.noise.toFixed(2)} · 路线变化 ${config.burrs ? "开" : "关"}`}
       >
         <div className="advanced-body">
           <div className="slider-field">
             <div className="slider-head">
               <label className="t-label" htmlFor="noise-range">
-                GPS 抖动
+                轨迹波动
               </label>
               <span className="slider-value num">{config.noise.toFixed(2)}</span>
             </div>
@@ -193,7 +193,7 @@ export function ConfigPanel({
               step={0.05}
               value={config.noise}
               disabled={disabled}
-              aria-label="GPS 抖动强度"
+              aria-label="轨迹波动强度"
               style={{ "--fill": `${(config.noise / 3) * 100}%` } as CSSProperties}
               onChange={(event) =>
                 onChange({ noise: Number(event.target.value) })
@@ -208,15 +208,15 @@ export function ConfigPanel({
 
           <div className="switch-row">
             <div className="switch-row-copy">
-              <span className="switch-row-title">拟真毛刺</span>
+              <span className="switch-row-title">路线变化</span>
               <span className="switch-row-desc">
-                叠加多尺度步态漂移与变道，让形状更像真人跑出来的
+                为本地预览增加细微变化，不代表实地测量
               </span>
             </div>
             <Switch
               checked={config.burrs}
               disabled={disabled}
-              label="拟真毛刺"
+              label="路线变化"
               onChange={(burrs) => onChange({ burrs })}
             />
           </div>

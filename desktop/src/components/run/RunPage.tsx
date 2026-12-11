@@ -11,6 +11,7 @@ interface RunPageProps {
   areas: Area[];
   rule: Rule | null;
   preview: PreviewResult | null;
+  previewMatchesRun: boolean;
   run: RunState | null;
   logs: string[];
   progress: number;
@@ -35,6 +36,7 @@ export function RunPage({
   areas,
   rule,
   preview,
+  previewMatchesRun,
   run,
   logs,
   progress,
@@ -82,6 +84,7 @@ export function RunPage({
             config={config}
             run={run}
             preview={preview}
+            previewMatchesRun={previewMatchesRun}
             progress={progress}
             distText={distText}
             running={running}
