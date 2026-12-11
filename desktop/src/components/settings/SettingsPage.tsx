@@ -126,8 +126,8 @@ export function SettingsPage({
             />
             <SettingsRow
               icon={<IconShuffle size={19} />}
-              title="轨迹随机种子"
-              description={running ? "运行中无法修改，确保预览参数保持一致" : "相同参数与种子会产生一致的轨迹形状；0 为默认"}
+              title="轨迹随机基准"
+              description={running ? "运行中无法修改，确保预览参数保持一致" : "每次开始都会自动变化；基准值可调整随机序列"}
               last
               control={
                 <span className="seed-control">
@@ -135,7 +135,7 @@ export function SettingsPage({
                     className="settings-input num"
                     value={String(config.seed)}
                     inputMode="numeric"
-                    aria-label="轨迹随机种子"
+                    aria-label="轨迹随机基准"
                     disabled={running}
                     onChange={(event) =>
                       onChange({ seed: Number(event.target.value) || 0 })

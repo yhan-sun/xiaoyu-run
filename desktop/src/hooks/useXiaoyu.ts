@@ -24,6 +24,7 @@ import type {
 import { formatPaceInput, parseDistanceKm, parsePaceSeconds } from "../lib/format";
 import { toast } from "../components/ui/toast";
 import { describeRunStatus } from "../run-status.mjs";
+import { randomRouteNonce, routeSeed } from "../route-seed.mjs";
 
 export const isPhone = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
 
@@ -31,11 +32,11 @@ function nowMs() {
   return Date.now();
 }
 
-function previewKey(config: Config) {
+function previewKey(config: Config, seed: number) {
   const pace = parsePaceSeconds(config.pace);
   return JSON.stringify([
     config.placeCode, pace === null ? config.pace : formatPaceInput(pace),
-    config.dist, config.noise, config.burrs, config.seed,
+    config.dist, config.noise, config.burrs, seed,
   ]);
 }
 
@@ -55,7 +56,11 @@ export function useXiaoyu() {
   const [power, setPower] = useState<PowerStatus | null>(null);
   const [extract, setExtract] = useState<ExtractResult | null>(null);
   const [openidText, setOpenidText] = useState("");
-  const [version, setVersion] = useState("3.2.11");
+  const [version, setVersion] = useState("3.2.12");
+  // The random nonce is session-only; both preview and run receive the same seed.
+  const [routeNonce, setRouteNonce] = useState(() => randomRouteNonce(0, null));
+  const lastRunSeed = useRef<number | null>(null);
+  const preparedSeed = routeSeed(config.seed, routeNonce);
 
   const [configLoaded, setConfigLoaded] = useState(false);
   const [configError, setConfigError] = useState<string | null>(null);
@@ -204,10 +209,10 @@ export function useXiaoyu() {
         dist: config.dist,
         noise: config.noise,
         burrs: config.burrs,
-        seed: config.seed,
+        seed: preparedSeed,
       });
       if (revision === previewRevision.current) {
-        previewSignature.current = res ? { key: previewKey(config), areas } : null;
+        previewSignature.current = res ? { key: previewKey(config, preparedSeed), areas } : null;
         setPreview(res ? { ...res } : null);
       }
     } catch {
@@ -222,7 +227,7 @@ export function useXiaoyu() {
     config.dist,
     config.noise,
     config.burrs,
-    config.seed,
+    preparedSeed,
     // The backend can initially return a demo area before synchronization.
     // Refresh when the synchronized area data arrives, even if its code is unchanged.
     areas,
@@ -347,7 +352,14 @@ export function useXiaoyu() {
     }
 
     startBusy.current = true;
-    runSignature.current = { key: previewKey(config), areas };
+    let seed = preparedSeed;
+    if (lastRunSeed.current !== null) {
+      const nonce = randomRouteNonce(config.seed, lastRunSeed.current);
+      seed = routeSeed(config.seed, nonce);
+      setRouteNonce(nonce);
+    }
+    lastRunSeed.current = seed;
+    runSignature.current = { key: previewKey(config, seed), areas };
     setLogs([]);
     setRun(null);
     setStarting(true);
@@ -360,7 +372,7 @@ export function useXiaoyu() {
           dist: config.dist,
           noise: config.noise,
           burrs: config.burrs,
-          seed: config.seed,
+          seed,
           keepAwake: config.keepAwake,
         },
       });
@@ -380,7 +392,7 @@ export function useXiaoyu() {
       setStarting(false);
       toast.error(String(error));
     }
-  }, [config, areas, configLoaded, running, starting, stopping, run]);
+  }, [config, areas, configLoaded, running, starting, stopping, run, preparedSeed]);
 
   const cancelRun = useCallback(async () => {
     if (stopBusy.current || stopping) return;

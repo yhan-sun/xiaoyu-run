@@ -225,6 +225,12 @@ fn lane_offset(lane: usize) -> f64 {
     if lane <= 1 { 0.0 } else { 1.12 + (lane - 2) as f64 * TRACK_LANE_WIDTH_M }
 }
 
+/// Position, velocity and acceleration all join continuously at either end.
+fn smootherstep(t: f64) -> f64 {
+    let t = t.clamp(0.0, 1.0);
+    t * t * t * (t * (t * 6.0 - 15.0) + 10.0)
+}
+
 fn fit_standard_track(ctx: &Fence, place_code: Option<&str>) -> Result<StandardTrack, String> {
     let (lat0, lon0) = geo::centroid(ctx.fence);
     let lon_scale = lat0.to_radians().cos().abs().max(0.01);
@@ -303,12 +309,12 @@ fn lane_plan(n: usize, seed: i64) -> Vec<f64> {
         if i >= n { break; }
         let next = if lane == 1 { 2 } else if lane == TRACK_LANES { TRACK_LANES - 1 }
             else if rng.boolean() { lane + 1 } else { lane - 1 };
-        let duration = rng.range(7, 13) as usize;
+        let duration = rng.range(11, 19) as usize;
         let from = lane_offset(lane);
         let to = lane_offset(next);
         for j in 0..duration.min(n - i) {
             let t = (j + 1) as f64 / duration as f64;
-            let blend = 0.5 - 0.5 * (std::f64::consts::PI * t).cos();
+            let blend = smootherstep(t);
             plan[i + j] = from + (to - from) * blend;
         }
         i = (i + duration).min(n);
@@ -336,6 +342,7 @@ pub fn generate_for_place(
     let stadium = fit_standard_track(&ctx, Some(place_code))?;
     let ring = stadium.ring(0.0);
     let (dense, cum) = densify_ring(&ring, 1.0);
+    let headings = ring_headings(&dense);
     let (wlo, whi) = pace_window(pace_sec_km, pace_tolerance_sec);
     let mut n = ((target_m * pace_sec_km / 1000.0).round() as i64).max(2) as usize;
     let mut adjusted = false;
@@ -351,12 +358,12 @@ pub fn generate_for_place(
             let mut travelled = 0.0;
             let mut coords = Vec::with_capacity(n);
             for i in 0..n {
-                let (p, heading) = point_at(&dense, &cum, travelled);
+                let (p, heading) = point_at(&dense, &cum, &headings, travelled);
                 let intensity = noise.clamp(0.0, 3.0) * if burrs { 1.0 } else { 0.5 };
                 // Bounded correlated GPS drift, distinct from actual lane
                 // changes. This adds modest variation without sudden jumps.
-                lateral = (0.96 * lateral + rng.uniform(-0.55, 0.55) * intensity).clamp(-1.5, 1.5);
-                forward = (0.90 * forward + rng.uniform(-0.22, 0.22) * intensity).clamp(-0.8, 0.8);
+                lateral = (0.975 * lateral + rng.uniform(-0.32, 0.32) * intensity).clamp(-1.5, 1.5);
+                forward = (0.93 * forward + rng.uniform(-0.14, 0.14) * intensity).clamp(-0.8, 0.8);
                 let shifted = geo::offset(p.0, p.1, lanes[i] + lateral, (heading + 90.0) % 360.0);
                 let final_point = geo::offset(shifted.0, shifted.1, forward, heading);
                 coords.push(tolerate(p, final_point, &ctx));
@@ -667,6 +674,17 @@ fn step_weights(n: usize, seed: i64) -> Vec<f64> {
     for i in 0..n {
         w[i] = 1.0 / (slow[i] * terrain[i] * jitter[i]);
     }
+    // Ease transitions in pace and pauses over several samples instead of
+    // instantaneously changing speed at a segment boundary.
+    const KERNEL: [f64; 7] = [1.0, 2.0, 3.0, 4.0, 3.0, 2.0, 1.0];
+    let raw = w;
+    let mut w = vec![0.0; n];
+    for (i, value) in w.iter_mut().enumerate() {
+        *value = KERNEL.iter().enumerate().map(|(k, weight)| {
+            let index = (i as isize + k as isize - 3).clamp(0, n as isize - 1) as usize;
+            raw[index] * weight
+        }).sum::<f64>() / 16.0;
+    }
     let mean = w.iter().sum::<f64>() / n as f64;
     if mean > 0.0 {
         for v in w.iter_mut() {
@@ -848,8 +866,24 @@ fn densify_ring(ring: &[(f64, f64)], step_m: f64) -> (Poly, Vec<f64>) {
     (dense, cum)
 }
 
-/// 弧长 → 坐标 + 航向。
-fn point_at(dense: &[(f64, f64)], cum: &[f64], dist: f64) -> ((f64, f64), f64) {
+fn interpolate_bearing(a: f64, b: f64, t: f64) -> f64 {
+    let delta = (b - a + 180.0).rem_euclid(360.0) - 180.0;
+    (a + delta * t).rem_euclid(360.0)
+}
+
+/// Precompute a continuous tangent at each vertex, including the ring seam.
+fn ring_headings(dense: &[(f64, f64)]) -> Vec<f64> {
+    let n = dense.len();
+    if n < 2 { return vec![0.0; n]; }
+    let segments: Vec<f64> = (0..n).map(|i| {
+        let (a, b) = (dense[i], dense[(i + 1) % n]);
+        geo::bearing(a.0, a.1, b.0, b.1)
+    }).collect();
+    (0..n).map(|i| interpolate_bearing(segments[(i + n - 1) % n], segments[i], 0.5)).collect()
+}
+
+/// 弧长 → 坐标 + 平滑航向。坐标沿原环线插值，不改变场地几何。
+fn point_at(dense: &[(f64, f64)], cum: &[f64], headings: &[f64], dist: f64) -> ((f64, f64), f64) {
     let n = dense.len();
     if n == 0 {
         return ((0.0, 0.0), 0.0);
@@ -877,7 +911,7 @@ fn point_at(dense: &[(f64, f64)], cum: &[f64], dist: f64) -> ((f64, f64), f64) {
     let b = dense[(i + 1) % n];
     (
         (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t),
-        geo::bearing(a.0, a.1, b.0, b.1),
+        interpolate_bearing(headings[i], headings[(i + 1) % n], t),
     )
 }
 
@@ -932,13 +966,13 @@ fn make_spurs(n: usize, seed: i64, intensity: f64) -> Spurs {
                 let env = 0.5 - 0.5 * (std::f64::consts::TAU * u).cos();
                 let idx = ((at + k) as usize) % n;
                 lateral[idx] += amp * env;
-                forward[idx] += amp * fwd_share * (std::f64::consts::TAU * u).sin();
+                forward[idx] += amp * fwd_share * env * (std::f64::consts::TAU * u).sin();
             }
         }
     }
 
     // ---- 变道：真实跑者会在一段时间里保持某条跑道，然后换到另一条 ----
-    // 形态是「保持 → S 形过渡（3~6 秒）→ 保持」，和来回鼓包完全不同。
+    // 形态是「保持 → S 形过渡（11~20 秒）→ 保持」，和来回鼓包完全不同。
     //
     // 先算出逐点的横向计划，再一次性加进去：
     // 早期版本在循环里直接 `lateral[idx] += ...` 且用 `.min(n-1)` 钳位，
@@ -956,18 +990,17 @@ fn make_spurs(n: usize, seed: i64, intensity: f64) -> Spurs {
         if i >= n {
             break;
         }
-        // 换到另一条道：约 1.2 ~ 3.6 米（一条跑道宽约 1.22 米）
-        let target = rnd.uniform(1.2, 3.6) * intensity * rnd.sign();
-        let dur = rnd.range(3, 7) as usize;
-        // 换道是 0→1 的单调阶跃，用半周期余弦；
-        // 用整周期（TAU）会变成"上去再回来"，末尾突然跳到目标值 —— 那就是尖刺。
+        // 邻近位置间缓慢过渡，并限制横向偏移范围。
+        let target = (cur + rnd.uniform(0.6, 1.5) * intensity * rnd.sign()).clamp(-3.0, 3.0);
+        let dur = rnd.range(11, 21) as usize;
+        // Quintic interpolation also makes lateral acceleration continuous.
         for k in 0..=dur {
             let idx = i + k;
             if idx >= n {
                 break;
             }
             let u = k as f64 / dur as f64;
-            let s_curve = 0.5 - 0.5 * (std::f64::consts::PI * u).cos();
+            let s_curve = smootherstep(u);
             plan[idx] = cur + (target - cur) * s_curve;
         }
         cur = target;
@@ -1004,6 +1037,7 @@ fn build(
     ctx: &Fence,
 ) -> Vec<TrackPoint> {
     let (dense, cum) = densify_ring(ring, 1.0);
+    let headings = ring_headings(&dense);
 
     let emit = |step: f64| -> Vec<TrackPoint> {
         let mut rnd = Rng::new(seed);
@@ -1018,7 +1052,7 @@ fn build(
         let mut pew = vec![0.0; n];
 
         for i in 0..n {
-            let (p, hdg) = point_at(&dense, &cum, travelled);
+            let (p, hdg) = point_at(&dense, &cum, &headings, travelled);
 
             // 野点是"事件"，AR 噪声是"底噪"，先加野点再加底噪
             let mut perr_t = spurs.lateral[i];
@@ -1222,6 +1256,7 @@ fn build_smooth(
     fence: &[(f64, f64)],
 ) -> Vec<TrackPoint> {
     let (dense, cum) = densify_ring(ring, 1.0);
+    let headings = ring_headings(&dense);
 
     let emit = |step: f64| -> Vec<TrackPoint> {
         let mut rnd = Rng::new(seed);
@@ -1234,7 +1269,7 @@ fn build_smooth(
         let mut lon = vec![0.0; n];
         let mut pew = vec![0.0; n];
         for i in 0..n {
-            let (p, hdg) = point_at(&dense, &cum, travelled);
+            let (p, hdg) = point_at(&dense, &cum, &headings, travelled);
             perr = 0.9 * perr + rnd.uniform(-1.0, 1.0) * noise * 0.55;
             aerr = 0.9 * aerr + rnd.uniform(-1.0, 1.0) * noise * 0.35;
             let o1 = geo::offset(p.0, p.1, perr, (hdg + 90.0) % 360.0);
@@ -1495,6 +1530,91 @@ mod tests {
     }
 
     #[test]
+    fn lane_changes_and_pace_have_bounded_sample_to_sample_changes() {
+        for seed in [0, 1, 42, 123, 2026, u32::MAX as i64] {
+            let lanes = lane_plan(690, seed);
+            let max_lateral_speed = lanes.windows(2)
+                .map(|p| (p[1] - p[0]).abs()).fold(0.0_f64, f64::max);
+            let max_lateral_acceleration = lanes.windows(3)
+                .map(|p| (p[2] - 2.0 * p[1] + p[0]).abs()).fold(0.0_f64, f64::max);
+            assert!(max_lateral_speed < 0.25, "seed={seed}, lateral speed={max_lateral_speed}");
+            assert!(max_lateral_acceleration < 0.06, "seed={seed}, lateral acceleration={max_lateral_acceleration}");
+            let weights = step_weights(690, seed);
+            let max_change = weights.windows(2)
+                .map(|p| (p[1] - p[0]).abs()).fold(0.0_f64, f64::max);
+            assert!(max_change < 0.4, "seed={seed}, speed-weight change={max_change}");
+            assert!((weights.iter().sum::<f64>() / weights.len() as f64 - 1.0).abs() < 1e-10);
+        }
+    }
+
+    #[test]
+    fn ring_tangent_is_continuous_at_vertices_and_across_the_seam() {
+        let ring = vec![(29.0, 106.0), (29.0, 106.001), (29.001, 106.001), (29.001, 106.0)];
+        let (dense, cum) = densify_ring(&ring, 20.0);
+        let headings = ring_headings(&dense);
+        for distance in cum.iter().take(dense.len()) {
+            let (_, before) = point_at(&dense, &cum, &headings, distance - 0.0001);
+            let (_, after) = point_at(&dense, &cum, &headings, distance + 0.0001);
+            let difference = (after - before + 180.0).rem_euclid(360.0) - 180.0;
+            assert!(difference.abs() < 0.01, "heading jumped {difference} degrees");
+        }
+    }
+
+    #[test]
+    fn varied_seeds_preserve_fences_pace_and_bounded_turns() {
+        for (code, fence, bans) in stadium_fixtures() {
+            let ctx = Fence { fence: &fence, excludes: &bans };
+            for seed in [0_i64, 1, 7, 42, 123, 999, 65535, u32::MAX as i64] {
+                let track = generate_for_place(code, &fence, &bans, 345.0, 2000.0, 0.6, seed, 20.0, true).unwrap();
+                assert!(track.in_window(), "{code} seed={seed}: pace");
+                assert!((distance_of(&track.points) - 2000.0).abs() < 1.0, "{code} seed={seed}: distance");
+                assert!(track.points.iter().all(|p| ctx.valid(p.lat, p.lon)), "{code} seed={seed}: fence");
+                let mut turns: Vec<f64> = track.points.windows(3).filter_map(|p| {
+                    let d1 = geo::hav(p[0].lat, p[0].lon, p[1].lat, p[1].lon);
+                    let d2 = geo::hav(p[1].lat, p[1].lon, p[2].lat, p[2].lon);
+                    if d1 < 1.5 || d2 < 1.5 { return None; }
+                    let a = geo::bearing(p[0].lat, p[0].lon, p[1].lat, p[1].lon);
+                    let b = geo::bearing(p[1].lat, p[1].lon, p[2].lat, p[2].lon);
+                    Some(((b - a + 180.0).rem_euclid(360.0) - 180.0).abs())
+                }).collect();
+                turns.sort_by(f64::total_cmp);
+                let p99 = turns[turns.len() * 99 / 100];
+                assert!(p99 < 35.0, "{code} seed={seed}: p99 turn {p99:.1}°");
+            }
+        }
+    }
+
+    #[test]
+    fn different_seeds_produce_distinct_legal_routes_at_both_venues() {
+        for (code, fence, bans) in stadium_fixtures() {
+            let first = generate_for_place(code, &fence, &bans, 345.0, 2000.0, 0.6, 1, 20.0, true).unwrap();
+            let second = generate_for_place(code, &fence, &bans, 345.0, 2000.0, 0.6, 2, 20.0, true).unwrap();
+            let same_again = generate_for_place(code, &fence, &bans, 345.0, 2000.0, 0.6, 1, 20.0, true).unwrap();
+            assert_eq!(first.points.len(), same_again.points.len());
+            assert!(first.points.iter().zip(&second.points).any(|(a, b)| geo::hav(a.lat, a.lon, b.lat, b.lon) > 1.0));
+            assert!(first.points.iter().zip(&same_again.points).all(|(a, b)| a.lat == b.lat && a.lon == b.lon));
+        }
+    }
+
+    #[test]
+    fn randomized_routes_remain_valid_across_distances_and_noise_levels() {
+        for (code, fence, bans) in stadium_fixtures() {
+            let ctx = Fence { fence: &fence, excludes: &bans };
+            for i in 0..32_u64 {
+                let seed = (i.wrapping_mul(2_654_435_761) & 0xffff_ffff) as i64;
+                let distance = if i % 2 == 0 { 2000.0 } else { 3000.0 };
+                let pace = [300.0, 345.0, 400.0][i as usize % 3];
+                let noise = [0.0, 0.45, 1.0, 2.5][i as usize % 4];
+                let track = generate_for_place(code, &fence, &bans, pace, distance, noise, seed, 20.0, i % 2 == 0).unwrap();
+                assert!(track.in_window(), "{code}, seed={seed}: pace");
+                assert!((distance_of(&track.points) - distance).abs() < 1.0, "{code}, seed={seed}: distance");
+                assert!(track.points.iter().all(|p| ctx.valid(p.lat, p.lon)), "{code}, seed={seed}: fence");
+                assert!(track.points.iter().all(|p| p.speed.is_finite() && p.bearing.is_finite()), "{code}, seed={seed}: invalid values");
+            }
+        }
+    }
+
+    #[test]
     fn standard_track_rejects_missing_or_conflicting_reference_area() {
         let (_, fence, _) = stadium_fixtures().remove(0);
         let missing = generate_for_place("T1005", &fence, &[], 345.0, 2000.0, 0.6, 42, 20.0, true);
@@ -1510,7 +1630,8 @@ mod tests {
         let last = *dense.last().unwrap();
         let first = dense[0];
         let closing = geo::hav(last.0, last.1, first.0, first.1);
-        let (p, _) = point_at(&dense, &cum, cum.last().unwrap() - closing / 2.0);
+        let headings = ring_headings(&dense);
+        let (p, _) = point_at(&dense, &cum, &headings, cum.last().unwrap() - closing / 2.0);
         let midpoint = ((last.0 + first.0) / 2.0, (last.1 + first.1) / 2.0);
         assert!(geo::hav(p.0, p.1, midpoint.0, midpoint.1) < 0.01);
     }

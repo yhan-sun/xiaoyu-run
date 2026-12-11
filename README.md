@@ -14,7 +14,7 @@
 |---|---|---|---|
 | **取码工具** | Windows | 读取微信缓存，显示 OpenID 和二维码 | [xiaoyu-run.exe](https://github.com/yhan-sun/xiaoyu-run/releases/tag/v3.1.0-win) |
 | **电脑端界面版** | Windows / macOS | 可视化取码 + 打卡参数预览 | [安装包](https://github.com/yhan-sun/xiaoyu-run/releases/tag/v3.1.0-win) |
-| **手机端** | Android 7.0+ · arm64 | 扫码或输入 → 生成轨迹 → 打卡（React + Motion 设计系统） | [Android APK](https://github.com/yhan-sun/xiaoyu-run/releases/tag/v3.2.11-android) |
+| **手机端** | Android 7.0+ · arm64 | 扫码或输入 → 生成轨迹 → 打卡（React + Motion 设计系统） | [Android APK](https://github.com/yhan-sun/xiaoyu-run/releases/tag/v3.2.12-android) |
 
 **为什么必须分成两半**：微信把小程序数据放在手机的应用私有目录
 （`/data/data/com.tencent.mm`），未 root 的手机读不到 —— 这是 Android 沙箱，不是工具问题。
@@ -69,10 +69,11 @@ Rust 实现，与原 Kotlin 版同构，但用显式结构体替代闭包捕获�
 2. **围栏内缩** — 从 0.90 逐档向内试，取第一个完全合法的基准环
 3. **有机化** — 六条整数圈正弦 + 局部鼓包 + 滑动平均
 4. **平滑游走** — 三档升余弦包络（1.2~8.5 m / 5~40 s），两端导数为零，**不会出现尖刺**
-5. **变道** — 「保持 → 半周期余弦 S 形过渡（3~6 秒）→ 保持」，模拟真实换道，
-   约每 30~80 秒换一次，幅度 1.2~3.6 m（一条跑道宽约 1.22 m）
+5. **变道** — 使用平滑 S 形过渡，逐渐改变横向位置；标准跑道估计与普通场地分别按场地边界处理
 6. **四层 AR(1) 噪声** — ρ = 0.997 / 0.970 / 0.850 / 0.550
 7. **越界不硬拽** — 沿「基准点 → 噪声点」二分回缩，保住形状
+
+每次开始都会生成新的随机参数；同一次运行的预览和轨迹使用相同参数。路线仍是本地模拟，不是 GPS 实测。
 
 ### 测试
 
