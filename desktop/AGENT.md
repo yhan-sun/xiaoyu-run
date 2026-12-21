@@ -9,7 +9,7 @@
 | 项 | 内容 |
 |---|---|
 | 名称 | 小雨run（XiaoYu Run） |
-| 版本 | v3.2.12 |
+| 版本 | v3.2.13 |
 | 技术栈 | Rust 2021 + Tauri 2 + React 18 + TypeScript + Motion |
 | 仓库 | https://github.com/yhan-sun/xiaoyu-run |
 | 目标服务 | `https://sport.cqupt.edu.cn/new_wxapp` |
@@ -50,7 +50,9 @@ Rust (Tauri)                全部计算与网络：轨迹、协议、调度、�
 |---|---|---|
 | `geo.rs` | haversine、方位角、大圆推算、射线法 | 不要放业务逻辑 |
 | `rng.rs` | 确定性 SplitMix64 | 不要引 `rand` |
-| `track.rs` | 轨迹生成全流程 | 不要发网络请求 |
+| `track.rs` | 轨迹生成全流程：分道采样 / 限幅 / GPS 噪声 | 不要发网络请求 |
+| `track/lane.rs` | 标准 400 m 田径场：按围栏定位 + 1.22 m 分道 × 5 子道、逐道可用性 | 不要生成随机数 |
+| `track/events.rs` | 1/5~5/5 变道（慢/快）/ 避让 / 加速 / 减速 / 停顿事件 + 速度上限 | 不要碰经纬度 |
 | `api.rs` | 协议端点与响应包装 | 不要做业务流程编排 |
 | `run.rs` | 打卡编排：start2 → 分批 → end | 不要直接碰前端 |
 | `lib.rs` | Tauri 命令、配置、事件 | 不要塞算法 |

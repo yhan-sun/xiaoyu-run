@@ -65,14 +65,4 @@ impl Rng {
     pub fn boolean(&mut self) -> bool {
         self.next_u64() & 1 == 1
     }
-
-    /// ±1 的随机符号
-    #[inline]
-    pub fn sign(&mut self) -> f64 {
-        if self.boolean() {
-            1.0
-        } else {
-            -1.0
-        }
-    }
 }

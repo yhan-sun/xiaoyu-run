@@ -302,16 +302,17 @@ fn connect(
 }
 
 
-/// 内置示例场地：一条标准 400m 椭圆跑道（弯道半径 36.5m、直道 84.4m）。
+/// 内置示例场地：标准 400m 八道跑道的外沿（内突沿 36.5m + 8×1.22m，
+/// 弯道外半径 46.26m、直道 84.39m）。
 /// 未同步真实场地时用它跑预览，让界面一打开就有东西可看。
 fn demo_area() -> run::Area {
     let clat = 29.5330_f64;
     let clon = 106.6050_f64;
     let m_lat = 111_320.0;
     let m_lon = 111_320.0 * clat.to_radians().cos();
-    let half = 84.4 / 2.0;
-    let r = 36.5;
-    let steps = 16;
+    let half = 84.39 / 2.0;
+    let r = 36.5 + 8.0 * 1.22;
+    let steps = 64;
     let mut poly: Vec<(f64, f64)> = Vec::new();
 
     // 右半圆（-90° → +90°）
@@ -359,6 +360,13 @@ struct PreviewResult {
     distance_m: f64,
     track_note: String,
     track_lanes: Vec<Vec<[f64; 2]>>,
+    summary: String,
+    lane_start: usize,
+    lane_end: usize,
+    lane_part_start: usize,
+    lane_part_end: usize,
+    parts_per_lane: usize,
+    on_lane_ratio: f64,
 }
 
 /// 实时预览：改配速/距离/毛刺时立刻重算轨迹形状。
@@ -386,6 +394,13 @@ fn preview(
         distance_m: 0.0,
         track_note: String::new(),
         track_lanes: Vec::new(),
+        summary: String::new(),
+        lane_start: 0,
+        lane_end: 0,
+        lane_part_start: 0,
+        lane_part_end: 0,
+        parts_per_lane: 0,
+        on_lane_ratio: 0.0,
     };
 
     let Some(pace_sec) = parse_pace(&pace) else {
@@ -448,17 +463,20 @@ fn preview(
                 adjusted: res.adjusted,
                 distance_m: track::distance_of(&res.points),
                 track_note: if res.inferred_standard_track {
-                    if area.place_code == "T1001" {
-                        "标准跑道，位置参考公开地图估计".into()
-                    } else {
-                        "标准 400m 跑道估计，非实测线".into()
-                    }
+                    "标准 400m 跑道（按围栏重建，非实测线）".into()
                 } else {
                     String::new()
                 },
                 track_lanes: res.track_lanes.iter()
                     .map(|lane| lane.iter().map(|&(lat, lon)| [lat, lon]).collect())
                     .collect(),
+                summary: res.summary.brief(),
+                lane_start: res.summary.lane_start,
+                lane_end: res.summary.lane_end,
+                lane_part_start: res.summary.lane_part_start,
+                lane_part_end: res.summary.lane_part_end,
+                parts_per_lane: res.summary.parts_per_lane,
+                on_lane_ratio: res.summary.on_lane_ratio,
             }
         }
         Err(e) => PreviewResult {
@@ -839,4 +857,43 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("启动 Tauri 应用失败");
+}
+
+#[cfg(test)]
+mod demo_tests {
+    use super::*;
+
+    /// 示例场地必须是标准 400 m 八道跑道，否则界面一打开的预览就露馅。
+    #[test]
+    fn demo_area_is_a_standard_400m_track() {
+        let area = demo_area();
+        let r = track::generate(
+            &area.fence,
+            &area.excludes,
+            345.0,
+            2000.0,
+            0.6,
+            7,
+            track::DEFAULT_PACE_TOLERANCE_SEC,
+            true,
+        )
+        .unwrap();
+        assert_eq!(r.summary.lanes, 8, "示例场地应该重建出 8 条标准跑道");
+        assert!(
+            (r.summary.straight_m - 84.39).abs() < 0.05,
+            "示例场地直道 {} m",
+            r.summary.straight_m
+        );
+        assert!(
+            (r.summary.kerb_r_m - 36.5).abs() < 0.05,
+            "示例场地内突沿 {} m",
+            r.summary.kerb_r_m
+        );
+        for p in &r.points {
+            assert!(
+                geo::point_in_poly(p.lat, p.lon, &area.fence),
+                "示例轨迹有点跑出围栏"
+            );
+        }
+    }
 }

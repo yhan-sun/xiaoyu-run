@@ -56,6 +56,21 @@ pub fn point_in_poly(lat: f64, lon: f64, poly: &[(f64, f64)]) -> bool {
     inside
 }
 
+/// 以「东 / 北」分量为输入的罗盘方位角（度）。
+pub fn atan2_deg(east: f64, north: f64) -> f64 {
+    norm360(east.atan2(north).to_degrees())
+}
+
+/// 把角度归一化到 [0, 360)。
+pub fn norm360(deg: f64) -> f64 {
+    let d = deg % 360.0;
+    if d < 0.0 {
+        d + 360.0
+    } else {
+        d
+    }
+}
+
 /// 多边形质心（顶点算术平均）。
 pub fn centroid(poly: &[(f64, f64)]) -> (f64, f64) {
     let n = poly.len().max(1) as f64;

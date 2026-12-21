@@ -464,7 +464,7 @@ pub fn run(
 
     let track = &result.points;
     if result.inferred_standard_track {
-        on_log("跑道采用标准 400m 尺寸和场地坐标估计，非实测跑道线".into());
+        on_log("跑道按标准 400m 场地重建（围栏定位，非实测跑道线）".into());
     }
     on_log(format!(
         "轨迹 {} 点 · 实测配速 {}/km · {}",
@@ -472,6 +472,8 @@ pub fn run(
         track::fmt_pace(result.pace_sec_km),
         track::audit(track, &area.fence, &area.excludes)
     ));
+    on_log(format!("   跑道：{}", result.summary.geometry()));
+    on_log(format!("   事件：{}", result.summary.brief()));
     if result.adjusted {
         on_log("   采样点数已微调以压进配速窗口".into());
     }

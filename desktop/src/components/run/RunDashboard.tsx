@@ -128,7 +128,19 @@ export function RunDashboard({
         <div className="track-stage-foot">
           <span className="num">
             {preview?.ok
-              ? `轨迹预览 · 预计配速 ${fmtPace(preview.paceSecKm)}/km`
+              ? `轨迹预览 · 预计配速 ${fmtPace(preview.paceSecKm)}/km${
+                  preview.laneStart
+                    ? preview.laneEnd &&
+                      (preview.laneEnd !== preview.laneStart ||
+                        preview.lanePartEnd !== preview.lanePartStart)
+                      ? ` · 第 ${preview.laneStart} 道 ${preview.lanePartStart}/${preview.partsPerLane} → 第 ${preview.laneEnd} 道 ${preview.lanePartEnd}/${preview.partsPerLane}`
+                      : ` · 第 ${preview.laneStart} 道 ${preview.lanePartStart}/${preview.partsPerLane}`
+                    : ""
+                }${
+                  preview.onLaneRatio > 0
+                    ? ` · 贴线 ${Math.round(preview.onLaneRatio * 100)}%`
+                    : ""
+                }`
               : preview?.message || "等待轨迹数据"}
             {preview?.ok && preview.adjusted ? " · 已微调" : ""}
             {preview?.ok && preview.trackNote ? ` · ${preview.trackNote}` : ""}

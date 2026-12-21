@@ -56,6 +56,16 @@ export interface PreviewResult {
   distanceM: number;
   trackNote: string;
   trackLanes: [number, number][][];
+  summary: string;
+  laneStart: number;
+  laneEnd: number;
+  /** 起始 / 结束子道在所在道内的序号（1..=partsPerLane） */
+  lanePartStart: number;
+  lanePartEnd: number;
+  /** 每条跑道横向细分几段（当前 5，即 1/5 道宽） */
+  partsPerLane: number;
+  /** 落在某个 1/5 子道中线 ±0.10 m 内的点占比（0..1） */
+  onLaneRatio: number;
 }
 
 export interface RunState {
